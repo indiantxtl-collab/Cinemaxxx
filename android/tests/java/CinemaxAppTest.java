@@ -500,8 +500,8 @@ public final class CinemaxAppTest {
         // brand artwork in the shared collection, a registry entry, a disc in the
         // home rail and a checkbox in the studio - and it is NOT the app logo.
         String platformRegistry = read(new File(repositoryRoot, "src/lib/platforms.ts"));
-        String platformRail = read(new File(repositoryRoot, "src/components/PlatformRail.tsx"));
-        String platformPicker = read(new File(repositoryRoot, "src/components/PlatformPicker.tsx"));
+        String channelRail = read(new File(repositoryRoot, "src/components/ChannelRail.tsx"));
+        String channelPicker = read(new File(repositoryRoot, "src/components/ChannelPicker.tsx"));
         byte[] platformArtwork = java.nio.file.Files.readAllBytes(
                 new File(repositoryRoot, "public/platforms/cinemax.webp").toPath());
         check(platformRegistry.contains("id: \"cinemax\"") && platformRegistry.contains("\"/platforms/cinemax.webp\""),
@@ -516,8 +516,11 @@ public final class CinemaxAppTest {
                         && new File(repositoryRoot, "public/icon-512.png").isFile()
                         && componentMark.contains("CinemaxEmblem"),
                 "the application logo assets are present");
-        check(platformRail.contains("PLATFORMS.map") && platformPicker.contains("PLATFORMS.map"),
-                "the home rail and the studio picker both render the whole platform registry");
+        check(channelRail.contains("channels.map") && channelPicker.contains("/api/admin/channels")
+                        && channelPicker.contains("No channels available. Add a channel from Channel Management."),
+                "the home rail and the movie form list the administrator's channels, not the platform registry");
+        check(!channelRail.contains("PLATFORMS") && !channelPicker.contains("PLATFORMS"),
+                "neither the home rail nor the movie form reads the hardcoded platform list");
         check(platformRegistry.contains("PLATFORM_TAG_PREFIX = \"platform-\""),
                 "CINEMAX selections persist as platform tokens like every other platform");
 
@@ -764,6 +767,24 @@ public final class CinemaxAppTest {
             }
         }
         check(!linksToLegal, "no app source or shell asset links to a website-only document");
+
+        // Channel logo upload: a page's file input opens the system picker. The
+        // request is answered exactly once, and no storage permission is added.
+        String chrome = source("app/src/main/java/com/cinemaxxx/app/CinemaxChromeClient.java");
+        String manifest = source("app/src/main/AndroidManifest.xml");
+        check(chrome.contains("onShowFileChooser") && chrome.contains("activity.openFileChooser("),
+                "a page's file input is handed to the activity (WebChromeClient.onShowFileChooser)");
+        check(activity.contains("startActivityForResult(intent, REQUEST_FILE_CHOOSER)")
+                        && activity.contains("onActivityResult(int requestCode")
+                        && activity.contains("FileChooserParams.parseResult(resultCode, data)"),
+                "the picker result is returned to the page through the activity result");
+        check(activity.contains("Intent.ACTION_GET_CONTENT") && activity.contains("Intent.CATEGORY_OPENABLE"),
+                "the picker is the system gallery/document chooser (ACTION_GET_CONTENT, openable files)");
+        check(activity.contains("cancelFileChooser()") && activity.contains("callback.onReceiveValue(null)"),
+                "a pending page request is always answered (cancel, destroy and reload paths)");
+        check(!manifest.contains("READ_MEDIA_") && !manifest.contains("READ_EXTERNAL_STORAGE")
+                        && !manifest.contains("CAMERA"),
+                "choosing a logo needs no storage, media or camera permission");
     }
 
     // ---------------------------------------------------------------- utils

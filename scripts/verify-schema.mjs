@@ -22,8 +22,8 @@ async function rejects(sql, params, code, name) {
 }
 try {
   await db.query("BEGIN");
-  const tables = await db.query("SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename=ANY($1)", [["movies", "slides", "categories", "channels", "channel_logos", "watchlist", "admins"]]);
-  ok(tables.rowCount === 7, "all seven application tables exist");
+  const tables = await db.query("SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename=ANY($1)", [["movies", "slides", "categories", "channels", "channel_logos", "movie_channels", "watchlist", "admins"]]);
+  ok(tables.rowCount === 8, "all eight application tables exist");
   const indexes = await db.query("SELECT indexname FROM pg_indexes WHERE schemaname=current_schema() AND indexname=ANY($1)", [["idx_categories_enabled_sort", "idx_channels_category_enabled_sort", "idx_channels_enabled_sort"]]);
   ok(indexes.rowCount === 3, "category/channel lookup and ordering indexes exist");
   const category = (await db.query("INSERT INTO categories(name,slug,sort_order,enabled) VALUES ($1,$2,0,true) RETURNING id", ["Schema constraint probe", `schema-probe-${Date.now()}`])).rows[0].id;
@@ -32,6 +32,18 @@ try {
   await rejects("UPDATE categories SET sort_order=-1 WHERE id=$1", [category], "23514", "negative category order is rejected");
   const channel = (await db.query("INSERT INTO channels(category_id,name,stream_url) VALUES ($1,'Constraint probe','https://example.invalid/live.m3u8') RETURNING id", [category])).rows[0].id;
   await rejects("INSERT INTO channels(category_id,name,stream_url) VALUES (2147483647,'Missing parent','https://example.invalid/a.m3u8')", [], "23503", "channel requires an existing category");
+  const label = (await db.query("INSERT INTO channels(name) VALUES ('Label probe') RETURNING id, category_id, stream_url")).rows[0];
+  ok(label.category_id === null && label.stream_url === "", "a channel label needs only a name (no category, no stream)");
+  await rejects("INSERT INTO channels(name,stream_url) VALUES ('Bad stream','ftp://example.invalid/a')", [], "23514", "a non-empty stream must still be HTTP(S)");
+  await rejects("UPDATE channels SET name='   ' WHERE id=$1", [label.id], "23514", "blank label names are rejected");
+  const movieProbe = (await db.query("INSERT INTO movies(title) VALUES ('Channel link probe') RETURNING id")).rows[0].id;
+  await db.query("INSERT INTO movie_channels(movie_id,channel_id) VALUES ($1,$2)", [movieProbe, label.id]);
+  await rejects("INSERT INTO movie_channels(movie_id,channel_id) VALUES ($1,$2)", [movieProbe, label.id], "23505", "a movie can be linked to a channel only once");
+  await rejects("INSERT INTO movie_channels(movie_id,channel_id) VALUES ($1,2147483647)", [movieProbe], "23503", "a movie link requires an existing channel");
+  await rejects("INSERT INTO movie_channels(movie_id,channel_id) VALUES (2147483647,$1)", [label.id], "23503", "a channel link requires an existing movie");
+  await db.query("DELETE FROM channels WHERE id=$1", [label.id]);
+  ok((await db.query("SELECT 1 FROM movie_channels WHERE movie_id=$1", [movieProbe])).rowCount === 0, "deleting a channel removes its movie links only");
+  ok((await db.query("SELECT 1 FROM movies WHERE id=$1", [movieProbe])).rowCount === 1, "deleting a channel keeps the movie");
   await rejects("DELETE FROM categories WHERE id=$1", [category], "23503", "populated category deletion is restricted");
   await rejects("UPDATE channels SET stream_url='javascript:alert(1)' WHERE id=$1", [channel], "23514", "non-HTTP stream is rejected");
   await rejects("UPDATE channels SET name='' WHERE id=$1", [channel], "23514", "blank channel name is rejected");

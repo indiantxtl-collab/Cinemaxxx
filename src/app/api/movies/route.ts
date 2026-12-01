@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { movies } from "@/db/schema";
 import { describeDbError, withDb } from "@/db/with-db";
-import { movieInput, normalizeMovie, ValidationError } from "@/db/rows";
+import { channelIdsInput, movieInput, normalizeMovie, ValidationError } from "@/db/rows";
+import { channelLabelsForMovies, CHANNEL_CHOICE_MESSAGE, missingChannelIds, replaceMovieChannels } from "@/db/movie-channels";
 import { badRequest, isAdmin, readJson, unauthorized } from "@/lib/api";
 import { publicMovie } from "@/lib/movies";
 import { and, desc, eq, ilike, notInArray, or, sql, SQL } from "drizzle-orm";
@@ -74,6 +75,7 @@ export async function GET(req: NextRequest) {
       if (clause) conditions.push(clause);
     }
 
+    const admin = await isAdmin(req);
     const result = await withDb((db) => {
       const base = db.select().from(movies);
       const filtered = conditions.length > 0 ? base.where(and(...conditions)) : base;
@@ -89,7 +91,9 @@ export async function GET(req: NextRequest) {
     // Same sanitised shape as GET /api/movies/[id]: magnet URIs and unplayable
     // sources never reach the public catalogue, and no HTTP cache may keep a
     // deleted title alive.
-    return NextResponse.json(result.map((row) => publicMovie(row as Record<string, unknown>)), {
+    const movieRows = result.map((row) => publicMovie(row as Record<string, unknown>));
+    const labels = await withDb((db) => channelLabelsForMovies(db, movieRows.map((movie) => movie.id), admin));
+    return NextResponse.json(movieRows.map((movie) => ({ ...movie, channels: labels.get(movie.id) ?? [] })), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (e) {
@@ -106,15 +110,27 @@ export async function POST(req: NextRequest) {
     if (!body) return badRequest("Invalid JSON body");
 
     let values;
+    let channelIds: number[];
     try {
       values = movieInput(body);
+      channelIds = channelIdsInput(body) ?? [];
     } catch (error) {
       if (error instanceof ValidationError) return badRequest(error.message);
       throw error;
     }
 
-    const result = await withDb((db) => db.insert(movies).values(values).returning());
-    return NextResponse.json(normalizeMovie(result[0] as Record<string, unknown>), { status: 201, headers: { "Cache-Control": "no-store" } });
+    const created = await withDb((db) => db.transaction(async (tx) => {
+      if (await missingChannelIds(tx, channelIds).then((missing) => missing.length > 0)) return null;
+      const [row] = await tx.insert(movies).values(values).returning();
+      await replaceMovieChannels(tx, row.id, channelIds);
+      return row;
+    }));
+    if (!created) return badRequest(CHANNEL_CHOICE_MESSAGE);
+    const labels = await withDb((db) => channelLabelsForMovies(db, [created.id], true));
+    return NextResponse.json(
+      { ...normalizeMovie(created as Record<string, unknown>), channels: labels.get(created.id) ?? [] },
+      { status: 201, headers: { "Cache-Control": "no-store" } },
+    );
   } catch (e) {
     console.error("[api/movies] POST failed:", e);
     return NextResponse.json({ error: describeDbError(e).message }, { status: 500 });

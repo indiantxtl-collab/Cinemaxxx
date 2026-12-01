@@ -15,6 +15,7 @@ let cookie = "";
 let checks = 0;
 const categoryIds = new Set();
 const channelIds = new Set();
+const movieIds = new Set();
 function check(value, label) { assert.ok(value, label); checks++; console.log(`  ✓ ${label}`); }
 async function call(path, { method = "GET", body, auth = true, headers = {}, raw = false } = {}) {
   const response = await fetch(base + path, {
@@ -34,6 +35,7 @@ async function status(path, expected, options) {
   return result;
 }
 async function cleanup() {
+  for (const id of movieIds) await call(`/api/movies/${id}`, { method: "DELETE" });
   for (const id of channelIds) await call(`/api/admin/channels/${id}`, { method: "DELETE" });
   for (const id of categoryIds) await call(`/api/categories/${id}`, { method: "DELETE" });
 }
@@ -69,63 +71,92 @@ try {
   const orderedCategories = (await call("/api/categories")).data;
   check(orderedCategories[0].id === categoryB && orderedCategories[1].id === categoryA, "category order survives a fresh list");
 
-  const input = { name: `${marker} channel`, description: "Temporary API verification record", categoryId: categoryA, streamUrl: "https://example.invalid/live/master.m3u8", sortOrder: 4, enabled: true };
-  const created = await status("/api/admin/channels", 201, { method: "POST", body: input });
+  // A channel is a platform label: a name is enough. Category and stream are optional.
+  const created = await status("/api/admin/channels", 201, { method: "POST", body: { name: `${marker} label` } });
   const id = created.data.id; channelIds.add(id);
-  check(created.data.logoUrl === null && created.data.categoryName === renamed.data.name, "channel response joins its real category without inventing a logo");
-  check((await call("/api/channels")).data.some((row) => row.id === id), "enabled channel is publicly listed");
-  const second = await status("/api/admin/channels", 201, { method: "POST", body: { ...input, name: `${marker} second`, sortOrder: 2 } });
+  check(created.data.logoUrl === null && created.data.categoryId === null && created.data.streamUrl === "", "a channel is created from its name alone");
+  check(created.data.enabled === true, "a new channel label is enabled");
+  const second = await status("/api/admin/channels", 201, { method: "POST", body: { name: `${marker} second` } });
   channelIds.add(second.data.id);
-  await status("/api/admin/channels", 400, { method: "POST", body: { ...input, categoryId: 2147483647 } });
-  for (const patch of [{ name: "" }, { streamUrl: "javascript:alert(1)" }, { streamUrl: "https://user:secret@example.invalid/a.m3u8" }, { streamUrl: "https://www.youtube.com/watch?v=8g18jFHCLXk" }, { streamUrl: "https://example.invalid/watch/1" }, { streamUrl: "https://example.invalid/page.html" }, { categoryId: 0 }, { sortOrder: 1.5 }, { enabled: "true" }]) {
-    await status("/api/admin/channels", 400, { method: "POST", body: { ...input, ...patch } });
+  check(second.data.sortOrder > created.data.sortOrder, "a new label is placed after the existing ones");
+  for (const body of [{ name: "" }, { name: "   " }, { name: "x".repeat(201) }, {}]) {
+    await status("/api/admin/channels", 400, { method: "POST", body });
   }
-  await status(`/api/categories/${categoryA}`, 409, { method: "DELETE" });
-  const updated = await status(`/api/admin/channels/${id}`, 200, { method: "PUT", body: { name: `${marker} updated`, categoryId: categoryB, streamUrl: "https://example.invalid/video.mp4", sortOrder: 9, enabled: false } });
-  check(updated.data.categoryId === categoryB && updated.data.name.endsWith("updated"), "channel rename and category reassignment persist");
-  check(!(await call("/api/channels")).data.some((row) => row.id === id), "disabled channel disappears from the public list");
-  await status(`/api/channels/${id}/playback`, 404);
-  await status(`/api/admin/channels/${id}`, 200, { method: "PUT", body: { categoryId: categoryA, enabled: true } });
-  await status(`/api/categories/${categoryA}`, 200, { method: "PUT", body: { enabled: false } });
-  check(!(await call("/api/channels")).data.some((row) => row.id === id), "disabled parent hides an enabled channel");
-  await status(`/api/channels/${id}/playback`, 404);
-  await status(`/api/categories/${categoryA}`, 200, { method: "PUT", body: { enabled: true } });
-  const playback = await status(`/api/channels/${id}/playback`, 200);
-  check(playback.data.resolution.ok && playback.data.resolution.playback.strategy === "direct", "play-time endpoint resolves an enabled direct stream");
+  await status("/api/admin/channels", 400, { method: "POST", body: { name: `${marker} bad`, categoryId: 2147483647 } });
+  await status("/api/admin/channels", 400, { method: "POST", body: { name: `${marker} bad`, streamUrl: "javascript:alert(1)" } });
+  await status("/api/admin/channels", 400, { method: "POST", body: { name: `${marker} bad`, streamUrl: "https://user:secret@example.invalid/a.m3u8" } });
+  const renamedLabel = await status(`/api/admin/channels/${id}`, 200, { method: "PUT", body: { name: `${marker} renamed` } });
+  check(renamedLabel.data.name === `${marker} renamed`, "channel rename persists");
+  await status(`/api/admin/channels/${id}`, 400, { method: "PUT", body: { name: "" } });
+  await status(`/api/admin/channels/${id}`, 200, { method: "PUT", body: { enabled: false } });
+  check(!(await call("/api/channels")).data.some((row) => row.id === id), "a disabled channel is hidden from the public list");
+  await status(`/api/admin/channels/${id}`, 200, { method: "PUT", body: { enabled: true } });
+  check((await call("/api/channels")).data.some((row) => row.id === id), "an enabled channel is publicly listed");
   const allChannels = (await call("/api/admin/channels")).data;
   const channelOrder = [id, second.data.id, ...allChannels.filter((row) => ![id, second.data.id].includes(row.id)).map((row) => row.id)];
   await status("/api/admin/channels/reorder", 400, { method: "PUT", body: { ids: [id, 2147483647] } });
   await status("/api/admin/channels/reorder", 200, { method: "PUT", body: { ids: channelOrder } });
-  const freshChannels = (await call("/api/admin/channels")).data;
-  check(freshChannels.find((row) => row.id === id).sortOrder === 0, "channel reorder persists");
-  check((await call(`/api/channels?categoryId=${categoryA}`)).data.every((row) => row.categoryId === categoryA), "public category filter uses the foreign key");
-  await status("/api/channels?categoryId=not-a-number", 400);
+  check((await call("/api/admin/channels")).data.find((row) => row.id === id).sortOrder === 0, "channel reorder persists");
 
+  // Movies carry their channels by stable id; names and logos are read live.
+  const movie = await status("/api/movies", 201, { method: "POST", body: { title: `${marker} movie`, channelIds: [id, second.data.id] } });
+  const movieId = movie.data.id; movieIds.add(movieId);
+  const sortedIds = (rows) => rows.map((row) => row.id).sort((a, b) => a - b);
+  check(JSON.stringify(sortedIds(movie.data.channels)) === JSON.stringify([id, second.data.id].sort((a, b) => a - b)), "a new movie saves its selected channels");
+  check(movie.data.channels.find((row) => row.id === id).name === `${marker} renamed`, "a saved movie shows the channel's current name");
+  check((await call(`/api/movies/${movieId}`)).data.channels.length === 2, "the movie detail endpoint returns the channels");
+  check(((await call("/api/movies?limit=500")).data.find((row) => row.id === movieId) || {}).channels?.length === 2, "the catalogue list returns the channels");
+  await status("/api/movies", 400, { method: "POST", body: { title: `${marker} stale`, channelIds: [2147483647] } });
+  await status(`/api/movies/${movieId}`, 400, { method: "PUT", body: { channelIds: [id, 2147483647] } });
+  check((await call(`/api/movies/${movieId}`)).data.channels.length === 2, "a rejected stale selection leaves the movie unchanged");
+  await status("/api/movies", 400, { method: "POST", body: { title: `${marker} bad ids`, channelIds: ["abc"] } });
+  await status(`/api/movies/${movieId}`, 200, { method: "PUT", body: { title: `${marker} movie edited` } });
+  check((await call(`/api/movies/${movieId}`)).data.channels.length === 2, "a movie edit without channelIds keeps its channels");
+  await status(`/api/admin/channels/${id}`, 200, { method: "PUT", body: { enabled: false } });
+  const publicMovie = (await call(`/api/movies/${movieId}`, { auth: false })).data;
+  check(publicMovie.channels.length === 1 && publicMovie.channels[0].id === second.data.id, "a disabled channel is hidden from the public movie");
+  const studioMovie = (await call(`/api/movies/${movieId}`)).data;
+  check(studioMovie.channels.length === 2, "the studio still sees a movie's disabled channel, so an edit cannot drop it");
+  await status(`/api/admin/channels/${id}`, 200, { method: "PUT", body: { enabled: true } });
+  await status(`/api/movies/${movieId}`, 200, { method: "PUT", body: { channelIds: [second.data.id] } });
+  check((await call(`/api/movies/${movieId}`)).data.channels.map((row) => row.id).join() === String(second.data.id), "a movie's selection can be changed");
+  await status(`/api/movies/${movieId}`, 200, { method: "PUT", body: { channelIds: [] } });
+  check((await call(`/api/movies/${movieId}`)).data.channels.length === 0, "a movie's selection can be cleared");
+  await status(`/api/movies/${movieId}`, 200, { method: "PUT", body: { channelIds: [id, second.data.id] } });
+  await status(`/api/admin/channels/${second.data.id}`, 200, { method: "DELETE" }); channelIds.delete(second.data.id);
+  const afterDelete = (await call(`/api/movies/${movieId}`)).data;
+  check(afterDelete.channels.length === 1 && afterDelete.channels[0].id === id, "a deleted channel disappears from every movie, the movie is kept");
+  check(afterDelete.title === `${marker} movie edited`, "deleting a channel keeps the movie and its other fields");
+  await status(`/api/admin/channels/${id}`, 200, { method: "PUT", body: { name: `${marker} updated name` } });
+  check((await call(`/api/movies/${movieId}`)).data.channels[0].name === `${marker} updated name`, "a channel rename shows on the movie without a re-save");
+  await status(`/api/movies/${movieId}`, 200, { method: "DELETE" }); movieIds.delete(movieId);
+
+  // Logo storage: upload, replace, serve, remove.
+  const logoId = id;
   const png = await readFile(new URL("../public/icon-192.png", import.meta.url));
   const form = new FormData(); form.set("logo", new Blob([png], { type: "image/png" }), "logo.png");
-  const uploaded = await status(`/api/admin/channels/${id}/logo`, 200, { method: "POST", body: form });
-  check(uploaded.data.logoUrl?.includes(`/api/channels/${id}/logo?v=`), "logo upload returns a persisted versioned URL");
-  const logo = await call(`/api/channels/${id}/logo`, { auth: false, raw: true });
+  const uploaded = await status(`/api/admin/channels/${logoId}/logo`, 200, { method: "POST", body: form });
+  check(uploaded.data.logoUrl?.includes(`/api/channels/${logoId}/logo?v=`), "logo upload returns a persisted versioned URL");
+  const logo = await call(`/api/channels/${logoId}/logo`, { auth: false, raw: true });
   check(logo.response.status === 200 && logo.bytes.equals(png), "public logo bytes equal the uploaded file");
   const hash = createHash("sha256").update(png).digest("hex");
   check(logo.response.headers.get("etag") === `"${hash}"`, "logo ETag is the stored SHA-256");
   check(logo.response.headers.get("x-content-type-options") === "nosniff", "logo response prevents MIME sniffing");
-  await status(`/api/channels/${id}/logo`, 304, { auth: false, headers: { "If-None-Match": `"${hash}"` }, raw: true });
+  await status(`/api/channels/${logoId}/logo`, 304, { auth: false, headers: { "If-None-Match": `"${hash}"` }, raw: true });
   const replacement = await readFile(new URL("../public/icon-512.png", import.meta.url));
   const replace = new FormData(); replace.set("logo", new Blob([replacement], { type: "image/png" }), "replacement.png");
-  await status(`/api/admin/channels/${id}/logo`, 200, { method: "POST", body: replace });
-  check((await call(`/api/channels/${id}/logo`, { raw: true })).bytes.equals(replacement), "replacement overwrites the bytes");
+  await status(`/api/admin/channels/${logoId}/logo`, 200, { method: "POST", body: replace });
+  check((await call(`/api/channels/${logoId}/logo`, { raw: true })).bytes.equals(replacement), "replacement overwrites the bytes");
   const invalid = new FormData(); invalid.set("logo", new Blob(["<svg onload='alert(1)'></svg>"], { type: "image/png" }), "fake.png");
-  await status(`/api/admin/channels/${id}/logo`, 400, { method: "POST", body: invalid });
+  await status(`/api/admin/channels/${logoId}/logo`, 400, { method: "POST", body: invalid });
   const oversized = new FormData(); oversized.set("logo", new Blob([new Uint8Array(2 * 1024 * 1024 + 1)], { type: "image/png" }), "large.png");
-  await status(`/api/admin/channels/${id}/logo`, 400, { method: "POST", body: oversized });
-  await status(`/api/admin/channels/${id}/logo`, 200, { method: "DELETE" });
-  check((await call(`/api/admin/channels/${id}`)).data.logoUrl === null, "logo removal persists");
-  await status(`/api/channels/${id}/logo`, 404, { auth: false });
-  await status(`/api/admin/channels/${id}`, 200, { method: "DELETE" }); channelIds.delete(id);
-  await status(`/api/admin/channels/${id}`, 404);
-  await status(`/api/admin/channels/${id}/logo`, 404, { method: "DELETE" });
-  await status(`/api/admin/channels/${second.data.id}`, 200, { method: "DELETE" }); channelIds.delete(second.data.id);
+  await status(`/api/admin/channels/${logoId}/logo`, 400, { method: "POST", body: oversized });
+  await status(`/api/admin/channels/${logoId}/logo`, 200, { method: "DELETE" });
+  check((await call(`/api/admin/channels/${logoId}`)).data.logoUrl === null, "logo removal persists");
+  await status(`/api/channels/${logoId}/logo`, 404, { auth: false });
+  await status(`/api/admin/channels/${logoId}`, 200, { method: "DELETE" }); channelIds.delete(logoId);
+  await status(`/api/admin/channels/${logoId}`, 404);
+  await status(`/api/admin/channels/${logoId}/logo`, 404, { method: "DELETE" });
   await status(`/api/categories/${categoryA}`, 200, { method: "DELETE" }); categoryIds.delete(categoryA);
   await status(`/api/categories/${categoryB}`, 200, { method: "DELETE" }); categoryIds.delete(categoryB);
   console.log(`\nchecks: ${checks}, failures: 0`);

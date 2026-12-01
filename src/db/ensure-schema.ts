@@ -117,26 +117,26 @@ const TABLES: Record<string, { createSql: string; columns: readonly ColumnSpec[]
     createSql: `
       CREATE TABLE IF NOT EXISTS channels (
   id serial PRIMARY KEY,
-  category_id integer NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+  category_id integer REFERENCES categories(id) ON DELETE RESTRICT,
   name varchar(200) NOT NULL,
   description text NOT NULL DEFAULT '',
-  stream_url text NOT NULL,
+  stream_url text NOT NULL DEFAULT '',
   sort_order integer NOT NULL DEFAULT 0,
   enabled boolean NOT NULL DEFAULT true,
   created_at timestamp NOT NULL DEFAULT now(),
   updated_at timestamp NOT NULL DEFAULT now(),
   CONSTRAINT channels_name_check CHECK (length(btrim(name)) > 0),
   CONSTRAINT channels_stream_url_check CHECK (
-    length(stream_url) <= 4096 AND stream_url ~ '^https?://[^[:space:]]+$'
+    length(stream_url) <= 4096 AND (stream_url = '' OR stream_url ~ '^https?://[^[:space:]]+$')
   ),
   CONSTRAINT channels_sort_order_check CHECK (sort_order >= 0)
 );
     `,
     columns: [
-      { column: "category_id", sqlType: "integer NOT NULL" },
+      { column: "category_id", sqlType: "integer" },
       { column: "name", sqlType: "varchar(200) NOT NULL" },
       { column: "description", sqlType: "text NOT NULL DEFAULT ''" },
-      { column: "stream_url", sqlType: "text NOT NULL" },
+      { column: "stream_url", sqlType: "text NOT NULL DEFAULT ''" },
       { column: "sort_order", sqlType: "integer NOT NULL DEFAULT 0" },
       { column: "enabled", sqlType: "boolean NOT NULL DEFAULT true" },
       { column: "created_at", sqlType: "timestamp NOT NULL DEFAULT now()" },
@@ -167,6 +167,21 @@ const TABLES: Record<string, { createSql: string; columns: readonly ColumnSpec[]
       { column: "byte_size", sqlType: "integer NOT NULL" },
       { column: "sha256", sqlType: "varchar(64) NOT NULL" },
       { column: "updated_at", sqlType: "timestamp NOT NULL DEFAULT now()" },
+    ],
+  },
+  movie_channels: {
+    createSql: `
+      CREATE TABLE IF NOT EXISTS movie_channels (
+  movie_id integer NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+  channel_id integer NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  created_at timestamp NOT NULL DEFAULT now(),
+  PRIMARY KEY (movie_id, channel_id)
+);
+    `,
+    columns: [
+      { column: "movie_id", sqlType: "integer NOT NULL" },
+      { column: "channel_id", sqlType: "integer NOT NULL" },
+      { column: "created_at", sqlType: "timestamp NOT NULL DEFAULT now()" },
     ],
   },
   watchlist: {
@@ -285,6 +300,23 @@ async function ensureCategoryConstraints() {
 END $$;`));
 }
 
+/**
+ * Channels are labels now: category and stream URL may be empty. Existing
+ * databases are migrated in place; every rule stays for non-empty values.
+ */
+async function ensureChannelLabelConstraints() {
+  await getDb().execute(sql.raw(`DO $$ BEGIN
+  ALTER TABLE channels ALTER COLUMN category_id DROP NOT NULL;
+  ALTER TABLE channels ALTER COLUMN stream_url SET DEFAULT '';
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'channels_stream_url_label_check' AND conrelid = 'channels'::regclass) THEN
+    ALTER TABLE channels DROP CONSTRAINT IF EXISTS channels_stream_url_check;
+    ALTER TABLE channels ADD CONSTRAINT channels_stream_url_label_check CHECK (
+      length(stream_url) <= 4096 AND (stream_url = '' OR stream_url ~ '^https?://[^[:space:]]+$')
+    );
+  END IF;
+END $$;`));
+}
+
 async function ensureIndexes() {
   const db = getDb();
   const statements = [
@@ -301,6 +333,7 @@ async function ensureIndexes() {
     `CREATE INDEX IF NOT EXISTS "idx_categories_enabled_sort" ON "categories" ("enabled", "sort_order", "id")`,
     `CREATE INDEX IF NOT EXISTS "idx_channels_category_enabled_sort" ON "channels" ("category_id", "enabled", "sort_order", "id")`,
     `CREATE INDEX IF NOT EXISTS "idx_channels_enabled_sort" ON "channels" ("enabled", "sort_order", "id")`,
+    `CREATE INDEX IF NOT EXISTS "idx_movie_channels_channel" ON "movie_channels" ("channel_id")`,
   ];
   for (const stmt of statements) {
     try {
@@ -319,6 +352,7 @@ export function ensureSchema(force = false): Promise<SchemaReport> {
         tables[name] = await reconcileTable(name, spec);
       }
       await ensureCategoryConstraints();
+      await ensureChannelLabelConstraints();
       await ensureIndexes();
       const report: SchemaReport = { ok: true, error: null, tables };
       latestReport = report;

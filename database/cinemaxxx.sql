@@ -57,21 +57,41 @@ CREATE TABLE IF NOT EXISTS categories (
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS sort_order integer NOT NULL DEFAULT 0;
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT true;
 
+-- A channel is a movie platform label (name + logo). Category and stream are optional
+-- legacy fields: a label has no category and an empty stream.
 CREATE TABLE IF NOT EXISTS channels (
   id serial PRIMARY KEY,
-  category_id integer NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+  category_id integer REFERENCES categories(id) ON DELETE RESTRICT,
   name varchar(200) NOT NULL,
   description text NOT NULL DEFAULT '',
-  stream_url text NOT NULL,
+  stream_url text NOT NULL DEFAULT '',
   sort_order integer NOT NULL DEFAULT 0,
   enabled boolean NOT NULL DEFAULT true,
   created_at timestamp NOT NULL DEFAULT now(),
   updated_at timestamp NOT NULL DEFAULT now(),
   CONSTRAINT channels_name_check CHECK (length(btrim(name)) > 0),
-  CONSTRAINT channels_stream_url_check CHECK (
-    length(stream_url) <= 4096 AND stream_url ~ '^https?://[^[:space:]]+$'
+  CONSTRAINT channels_stream_url_label_check CHECK (
+    length(stream_url) <= 4096 AND (stream_url = '' OR stream_url ~ '^https?://[^[:space:]]+$')
   ),
   CONSTRAINT channels_sort_order_check CHECK (sort_order >= 0)
+);
+
+-- Upgrade existing databases: labels need no category and no stream.
+ALTER TABLE channels ALTER COLUMN category_id DROP NOT NULL;
+ALTER TABLE channels ALTER COLUMN stream_url SET DEFAULT '';
+ALTER TABLE channels DROP CONSTRAINT IF EXISTS channels_stream_url_check;
+ALTER TABLE channels DROP CONSTRAINT IF EXISTS channels_stream_url_label_check;
+ALTER TABLE channels ADD CONSTRAINT channels_stream_url_label_check CHECK (
+  length(stream_url) <= 4096 AND (stream_url = '' OR stream_url ~ '^https?://[^[:space:]]+$')
+);
+
+-- Which channels (platform labels) a movie is on. Stable channel ids; renaming a channel
+-- or changing its logo is reflected everywhere, and deleting a channel removes only its links.
+CREATE TABLE IF NOT EXISTS movie_channels (
+  movie_id integer NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+  channel_id integer NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  created_at timestamp NOT NULL DEFAULT now(),
+  PRIMARY KEY (movie_id, channel_id)
 );
 
 -- Actual uploaded bytes, not an ephemeral filesystem path or a demo image URL.
@@ -129,5 +149,6 @@ CREATE INDEX IF NOT EXISTS idx_slides_created_latest ON slides(created_at DESC N
 CREATE INDEX IF NOT EXISTS idx_categories_enabled_sort ON categories(enabled, sort_order, id);
 CREATE INDEX IF NOT EXISTS idx_channels_category_enabled_sort ON channels(category_id, enabled, sort_order, id);
 CREATE INDEX IF NOT EXISTS idx_channels_enabled_sort ON channels(enabled, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_movie_channels_channel ON movie_channels(channel_id);
 
 COMMIT;

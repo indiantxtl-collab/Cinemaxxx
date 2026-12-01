@@ -281,12 +281,15 @@ if (cinemaxEntry) {
 
 // The rail and the studio picker are registry-driven, so one entry is enough to
 // make CINEMAX selectable and visible everywhere the other platforms are.
-const railSource = readFileSync(join(root, "src", "components", "PlatformRail.tsx"), "utf8");
-const pickerSource = readFileSync(join(root, "src", "components", "PlatformPicker.tsx"), "utf8");
-check(/PLATFORMS\.map/.test(railSource), "CINEMAX: the home rail renders every registered platform");
-check(/PLATFORMS\.map/.test(pickerSource), "CINEMAX: the studio picker offers every registered platform");
-check(/platformTag/.test(registry) && /PLATFORM_TAG_PREFIX = "platform-"/.test(registry),
-  "CINEMAX: selections are saved through the shared platform-token system");
+// Movie channels are the administrator's own labels now (not the platform
+// registry). The registry stays for the legal brand notices only, so CINEMAX is
+// no longer a selectable option anywhere in the studio or the home rail.
+const railSource = readFileSync(join(root, "src", "components", "ChannelRail.tsx"), "utf8");
+const pickerSource = readFileSync(join(root, "src", "components", "ChannelPicker.tsx"), "utf8");
+check(/channels\.map/.test(railSource) && !/PLATFORMS/.test(railSource),
+  "CINEMAX: the home rail renders the administrator's channels, not the registry");
+check(/\/api\/admin\/channels/.test(pickerSource) && !/PLATFORMS/.test(pickerSource),
+  "CINEMAX: the movie form offers the administrator's channels, not the registry");
 
 /* --------------------------------------------------------------------- print */
 

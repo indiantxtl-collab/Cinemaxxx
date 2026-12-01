@@ -16,8 +16,8 @@ import Icon from "@/components/Icon";
 import { DetailSkeleton, RelatedSkeleton } from "@/components/Skeletons";
 import { isOfficialExternal, isUpcomingMovie, matchesCollection, tokens, type CatalogueMovie } from "@/lib/catalogue";
 import { hasNativeShell } from "@/lib/open-external";
-import { catalogueTokens, platformsForMovie } from "@/lib/platforms";
-import PlatformLogo from "@/components/PlatformLogo";
+import { catalogueTokens } from "@/lib/platforms";
+import Artwork from "@/components/Artwork";
 import { isPortraitMobileViewport, requestBrowserImmersive } from "@/lib/playback/immersive";
 import { shareTitle, type ShareOutcome } from "@/lib/share";
 
@@ -282,7 +282,8 @@ function MovieDetails({ params }: { params: Promise<{ id: string }> }) {
     .map((item) => item.trim())
     .filter(Boolean);
 
-  const availability = platformsForMovie(movie);
+  // The channels this title is labelled with: enabled ones only, as the public sees them.
+  const availability = (movie?.channels ?? []).filter((channel) => channel.enabled);
 
   const information = [
     movie.year && { label: "Year", value: String(movie.year) },
@@ -447,9 +448,12 @@ function MovieDetails({ params }: { params: Promise<{ id: string }> }) {
           <div className="detail-availability" aria-label="Available on">
             <span className="detail-availability-label">Available on</span>
             <div className="detail-availability-logos">
-              {availability.map((id) => (
-                <span className="detail-availability-item" key={id}>
-                  <PlatformLogo id={id} />
+              {availability.map((channel) => (
+                <span className="detail-availability-channel" key={channel.id}>
+                  <span className="detail-availability-item">
+                    <Artwork src={channel.logoUrl} alt="" className="platform-logo" kind="backdrop" sizes="46px" />
+                  </span>
+                  <span className="detail-availability-name">{channel.name}</span>
                 </span>
               ))}
             </div>

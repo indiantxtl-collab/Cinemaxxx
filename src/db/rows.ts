@@ -92,7 +92,8 @@ export type CategoryRow = {
 
 export type ChannelRow = {
   id: number;
-  categoryId: number;
+  /** Legacy channels may still belong to a category; new labels have none. */
+  categoryId: number | null;
   categoryName: string;
   categorySlug: string;
   name: string;
@@ -267,19 +268,24 @@ export function normalizeCategory(row: AnyRecord): CategoryRow {
   };
 }
 
+/** Versioned logo URL: a replaced or removed logo changes the URL, so caches cannot serve the old image. */
+export function channelLogoUrl(id: number, logoUpdatedAt: unknown): string | null {
+  const version = iso(logoUpdatedAt);
+  return version ? `/api/channels/${id}/logo?v=${encodeURIComponent(version)}` : null;
+}
+
 export function normalizeChannel(row: AnyRecord): ChannelRow {
   const channel = (row.channel as AnyRecord | undefined) ?? row;
   const id = int(channel.id, 0);
-  const logoVersion = iso(pick(row, "logoUpdatedAt"));
   return {
     id,
-    categoryId: int(pick(channel, "categoryId", "category_id"), 0),
+    categoryId: nullableInt(pick(channel, "categoryId", "category_id")),
     categoryName: str(row.categoryName, ""),
     categorySlug: str(row.categorySlug, ""),
     name: str(channel.name),
     description: str(channel.description),
     streamUrl: str(pick(channel, "streamUrl", "stream_url")),
-    logoUrl: logoVersion ? `/api/channels/${id}/logo?v=${encodeURIComponent(logoVersion)}` : null,
+    logoUrl: channelLogoUrl(id, pick(row, "logoUpdatedAt")),
     sortOrder: int(pick(channel, "sortOrder", "sort_order"), 0),
     enabled: bool(channel.enabled, true),
     createdAt: iso(pick(channel, "createdAt", "created_at")),
@@ -534,11 +540,12 @@ export function categoryPatch(raw: AnyRecord): Partial<CategoryInput> {
 }
 
 export type ChannelInput = {
-  categoryId: number;
+  categoryId: number | null;
   name: string;
   description: string;
   streamUrl: string;
-  sortOrder: number;
+  /** Undefined lets the route place a new label last. */
+  sortOrder?: number;
   enabled: boolean;
 };
 
@@ -557,17 +564,29 @@ function streamUrlValue(value: unknown): string {
   return input;
 }
 
+/** A channel is a platform label: its stream URL is optional and, when given, must be a direct HTTP(S) link. */
+function optionalStreamUrl(value: unknown): string {
+  if (str(value).trim() === "") return "";
+  return streamUrlValue(value);
+}
+
+function optionalCategoryId(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  return positiveId(value);
+}
+
 export function channelInput(raw: AnyRecord): ChannelInput {
   const name = str(raw.name).trim();
   if (!name || name.length > 200) throw new ValidationError("Channel name must be 1–200 characters");
   const description = str(raw.description).trim();
   if (description.length > 2000) throw new ValidationError("Description must be 2000 characters or fewer");
+  const hasOrder = "sortOrder" in raw || "sort_order" in raw;
   return {
-    categoryId: positiveId(pick(raw, "categoryId", "category_id")),
+    categoryId: optionalCategoryId(pick(raw, "categoryId", "category_id")),
     name,
     description,
-    streamUrl: streamUrlValue(pick(raw, "streamUrl", "stream_url")),
-    sortOrder: orderValue(pick(raw, "sortOrder", "sort_order"), 0),
+    streamUrl: optionalStreamUrl(pick(raw, "streamUrl", "stream_url")),
+    sortOrder: hasOrder ? orderValue(pick(raw, "sortOrder", "sort_order"), 0) : undefined,
     enabled: booleanValue(raw.enabled, true),
   };
 }
@@ -583,10 +602,36 @@ export function channelPatch(raw: AnyRecord): Partial<ChannelInput> {
     patch.description = str(raw.description).trim();
     if (patch.description.length > 2000) throw new ValidationError("Description must be 2000 characters or fewer");
   }
-  if ("categoryId" in raw || "category_id" in raw) patch.categoryId = positiveId(pick(raw, "categoryId", "category_id"));
-  if ("streamUrl" in raw || "stream_url" in raw) patch.streamUrl = streamUrlValue(pick(raw, "streamUrl", "stream_url"));
+  if ("categoryId" in raw || "category_id" in raw) patch.categoryId = optionalCategoryId(pick(raw, "categoryId", "category_id"));
+  if ("streamUrl" in raw || "stream_url" in raw) patch.streamUrl = optionalStreamUrl(pick(raw, "streamUrl", "stream_url"));
   if ("sortOrder" in raw || "sort_order" in raw) patch.sortOrder = orderValue(pick(raw, "sortOrder", "sort_order"), 0);
   if ("enabled" in raw) patch.enabled = booleanValue(raw.enabled, true);
   if (!Object.keys(patch).length) throw new ValidationError("No fields to update");
   return patch;
+}
+
+/** A channel as shown on a movie: its stable id, the name and logo as they are now. */
+export type MovieChannelRow = {
+  id: number;
+  name: string;
+  logoUrl: string | null;
+  enabled: boolean;
+};
+
+/**
+ * The channel ids a movie should carry. Absent means "leave the links as they
+ * are" (so a plain movie edit never drops a selection). Present must be a
+ * de-duplicated list of positive integers.
+ */
+export function channelIdsInput(raw: AnyRecord): number[] | undefined {
+  if (!("channelIds" in raw)) return undefined;
+  const value = raw.channelIds;
+  if (!Array.isArray(value) || value.length > 500) throw new ValidationError("Choose channels from the list");
+  const ids: number[] = [];
+  for (const item of value) {
+    const id = typeof item === "number" || typeof item === "string" ? Number(item) : Number.NaN;
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) throw new ValidationError("Choose channels from the list");
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return ids;
 }

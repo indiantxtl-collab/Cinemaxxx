@@ -1,7 +1,9 @@
 package com.cinemaxxx.app;
 
+import android.net.Uri;
 import android.view.View;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 
@@ -21,6 +23,16 @@ public class CinemaxChromeClient extends WebChromeClient {
     @Override
     public void onProgressChanged(WebView view, int newProgress) {
         activity.onPageProgress(newProgress);
+    }
+
+    /**
+     * A page's <input type="file"> (the studio's channel logo, for example). WebView
+     * does not open a picker on its own, so the request is handed to the activity.
+     */
+    @Override
+    public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback,
+                                     FileChooserParams fileChooserParams) {
+        return activity.openFileChooser(filePathCallback, fileChooserParams);
     }
 
     @Override

@@ -4,18 +4,12 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import Artwork from "@/components/Artwork";
-import PlatformPicker from "@/components/PlatformPicker";
-import PlatformLogo from "@/components/PlatformLogo";
+import ChannelPicker from "@/components/ChannelPicker";
 import ChannelManager from "@/components/studio/ChannelManager";
-import {
-  catalogueTokens,
-  platformsForMovie,
-  platformsFromTags,
-  withPlatformTags,
-  type PlatformId,
-} from "@/lib/platforms";
+import { catalogueTokens } from "@/lib/platforms";
+import { categoryWithLegacyTags, type MovieChannel } from "@/lib/movie-channels";
 
-interface Movie { id: number; title: string; description: string | null; year: number | null; rating: string | null; duration: string | null; genre: string | null; language: string | null; type: string | null; director: string | null; cast: string | null; posterUrl: string | null; backdropUrl: string | null; videoUrl: string | null; subtitleUrl: string | null; subtitleLanguage: string | null; rightsConfirmed: boolean | null; catalogStatus?: string | null; sourceType?: string | null; licenseInfo?: string | null; sourceAttribution?: string | null; releaseDate?: string | null; trailerUrl?: string | null; lastVerifiedAt?: string | null; category: string | null; featured: boolean | null; }
+interface Movie { channels?: MovieChannel[]; id: number; title: string; description: string | null; year: number | null; rating: string | null; duration: string | null; genre: string | null; language: string | null; type: string | null; director: string | null; cast: string | null; posterUrl: string | null; backdropUrl: string | null; videoUrl: string | null; subtitleUrl: string | null; subtitleLanguage: string | null; rightsConfirmed: boolean | null; catalogStatus?: string | null; sourceType?: string | null; licenseInfo?: string | null; sourceAttribution?: string | null; releaseDate?: string | null; trailerUrl?: string | null; lastVerifiedAt?: string | null; category: string | null; featured: boolean | null; }
 interface Slide { id: number; title: string; subtitle: string | null; imageUrl: string | null; movieId: number | null; sortOrder: number | null; active: boolean | null; }
 interface Category { id: number; name: string; slug: string; sortOrder: number; enabled: boolean; }
 interface WatchlistEntry { id: number; movieId: number; sessionId: string; createdAt: string | null; movie: Movie | null; }
@@ -43,7 +37,7 @@ export default function AdminDashboard() {
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const [mTitle, setMTitle] = useState(""); const [mDesc, setMDesc] = useState(""); const [mYear, setMYear] = useState(2024); const [mRating, setMRating] = useState("8.0"); const [mDuration, setMDuration] = useState("2h 0m"); const [mGenre, setMGenre] = useState(""); const [mLang, setMLang] = useState("English"); const [mType, setMType] = useState("Movie"); const [mDirector, setMDirector] = useState(""); const [mCast, setMCast] = useState(""); const [mPoster, setMPoster] = useState(""); const [mBackdrop, setMBackdrop] = useState(""); const [mVideo, setMVideo] = useState(""); const [mSubtitle, setMSubtitle] = useState(""); const [mSubtitleLanguage, setMSubtitleLanguage] = useState("en"); const [mRightsConfirmed, setMRightsConfirmed] = useState(false); const [mCatalogStatus, setMCatalogStatus] = useState("verified_playable"); const [mSourceType, setMSourceType] = useState("public_domain"); const [mLicenseInfo, setMLicenseInfo] = useState(""); const [mSourceAttribution, setMSourceAttribution] = useState(""); const [mReleaseDate, setMReleaseDate] = useState(""); const [mTrailerUrl, setMTrailerUrl] = useState(""); const [mCategory, setMCategory] = useState("trending"); const [mFeatured, setMFeatured] = useState(false); const [mPlatforms, setMPlatforms] = useState<PlatformId[]>([]);
+  const [mTitle, setMTitle] = useState(""); const [mDesc, setMDesc] = useState(""); const [mYear, setMYear] = useState(2024); const [mRating, setMRating] = useState("8.0"); const [mDuration, setMDuration] = useState("2h 0m"); const [mGenre, setMGenre] = useState(""); const [mLang, setMLang] = useState("English"); const [mType, setMType] = useState("Movie"); const [mDirector, setMDirector] = useState(""); const [mCast, setMCast] = useState(""); const [mPoster, setMPoster] = useState(""); const [mBackdrop, setMBackdrop] = useState(""); const [mVideo, setMVideo] = useState(""); const [mSubtitle, setMSubtitle] = useState(""); const [mSubtitleLanguage, setMSubtitleLanguage] = useState("en"); const [mRightsConfirmed, setMRightsConfirmed] = useState(false); const [mCatalogStatus, setMCatalogStatus] = useState("verified_playable"); const [mSourceType, setMSourceType] = useState("public_domain"); const [mLicenseInfo, setMLicenseInfo] = useState(""); const [mSourceAttribution, setMSourceAttribution] = useState(""); const [mReleaseDate, setMReleaseDate] = useState(""); const [mTrailerUrl, setMTrailerUrl] = useState(""); const [mCategory, setMCategory] = useState("trending"); const [mFeatured, setMFeatured] = useState(false); const [mChannels, setMChannels] = useState<number[]>([]);
 
   const [sTitle, setSTitle] = useState(""); const [sSubtitle, setSSubtitle] = useState(""); const [sImage, setSImage] = useState(""); const [sMovieId, setSMovieId] = useState<number | null>(null); const [sOrder, setSOrder] = useState(0); const [sActive, setSActive] = useState(true);
 
@@ -130,18 +124,18 @@ export default function AdminDashboard() {
     }
   };
 
-  const resetMovie = () => { setMTitle(""); setMDesc(""); setMYear(2024); setMRating("8.0"); setMDuration("2h 0m"); setMGenre(""); setMLang("English"); setMType("Movie"); setMDirector(""); setMCast(""); setMPoster(""); setMBackdrop(""); setMVideo(""); setMSubtitle(""); setMSubtitleLanguage("en"); setMRightsConfirmed(false); setMCatalogStatus("verified_playable"); setMSourceType("public_domain"); setMLicenseInfo(""); setMSourceAttribution(""); setMReleaseDate(""); setMTrailerUrl(""); setMCategory("trending"); setMFeatured(false); setMPlatforms([]); setEditingMovie(null); };
+  const resetMovie = () => { setMTitle(""); setMDesc(""); setMYear(2024); setMRating("8.0"); setMDuration("2h 0m"); setMGenre(""); setMLang("English"); setMType("Movie"); setMDirector(""); setMCast(""); setMPoster(""); setMBackdrop(""); setMVideo(""); setMSubtitle(""); setMSubtitleLanguage("en"); setMRightsConfirmed(false); setMCatalogStatus("verified_playable"); setMSourceType("public_domain"); setMLicenseInfo(""); setMSourceAttribution(""); setMReleaseDate(""); setMTrailerUrl(""); setMCategory("trending"); setMFeatured(false); setMChannels([]); setEditingMovie(null); };
   const resetSlide = () => { setSTitle(""); setSSubtitle(""); setSImage(""); setSMovieId(null); setSOrder(0); setSActive(true); setEditingSlide(null); };
   const resetCat = () => { setCName(""); setCSlug(""); setCOrder(0); setCEnabled(true); setEditingCat(null); };
 
-  const editMovie = (m: Movie) => { setEditingMovie(m); setMTitle(m.title); setMDesc(m.description||""); setMYear(m.year||2024); setMRating(m.rating||"8.0"); setMDuration(m.duration||""); setMGenre(m.genre||""); setMLang(m.language||""); setMType(m.type||"Movie"); setMDirector(m.director||""); setMCast(m.cast||""); setMPoster(m.posterUrl||""); setMBackdrop(m.backdropUrl||""); setMVideo(m.videoUrl||""); setMSubtitle(m.subtitleUrl||""); setMSubtitleLanguage(m.subtitleLanguage||"en"); setMRightsConfirmed(m.rightsConfirmed||false); setMCatalogStatus(m.catalogStatus||"verified_playable"); setMSourceType(m.sourceType||"public_domain"); setMLicenseInfo(m.licenseInfo||""); setMSourceAttribution(m.sourceAttribution||""); setMReleaseDate(m.releaseDate||""); setMTrailerUrl(m.trailerUrl||""); setMCategory(catalogueTokens(m.category)[0] || "trending"); setMPlatforms(platformsFromTags(m.category)); setMFeatured(m.featured||false); setShowMovieForm(true); };
+  const editMovie = (m: Movie) => { setEditingMovie(m); setMTitle(m.title); setMDesc(m.description||""); setMYear(m.year||2024); setMRating(m.rating||"8.0"); setMDuration(m.duration||""); setMGenre(m.genre||""); setMLang(m.language||""); setMType(m.type||"Movie"); setMDirector(m.director||""); setMCast(m.cast||""); setMPoster(m.posterUrl||""); setMBackdrop(m.backdropUrl||""); setMVideo(m.videoUrl||""); setMSubtitle(m.subtitleUrl||""); setMSubtitleLanguage(m.subtitleLanguage||"en"); setMRightsConfirmed(m.rightsConfirmed||false); setMCatalogStatus(m.catalogStatus||"verified_playable"); setMSourceType(m.sourceType||"public_domain"); setMLicenseInfo(m.licenseInfo||""); setMSourceAttribution(m.sourceAttribution||""); setMReleaseDate(m.releaseDate||""); setMTrailerUrl(m.trailerUrl||""); setMCategory(catalogueTokens(m.category)[0] || "trending"); setMChannels((m.channels ?? []).map((channel) => channel.id)); setMFeatured(m.featured||false); setShowMovieForm(true); };
   const editSlide = (s: Slide) => { setEditingSlide(s); setSTitle(s.title); setSSubtitle(s.subtitle||""); setSImage(s.imageUrl||""); setSMovieId(s.movieId); setSOrder(s.sortOrder||0); setSActive(s.active!==false); setShowSlideForm(true); };
   const editCat = (c: Category) => { setEditingCat(c); setCName(c.name); setCSlug(c.slug); setCOrder(c.sortOrder); setCEnabled(c.enabled); setShowCatForm(true); };
 
   const saveMovie = async () => {
     if (!mTitle.trim()) { flash("Title is required", "error"); return; }
     if (mVideo.trim().toLowerCase().startsWith("magnet:") && !mRightsConfirmed) { flash("Confirm public distribution rights before saving a magnet stream", "error"); return; }
-    const body = { title:mTitle,description:mDesc,year:mYear,rating:mRating,duration:mDuration,genre:mGenre,language:mLang,type:mType,director:mDirector,cast:mCast,posterUrl:mPoster,backdropUrl:mBackdrop,videoUrl:mVideo,subtitleUrl:mSubtitle,subtitleLanguage:mSubtitleLanguage,rightsConfirmed:mRightsConfirmed,catalogStatus:mCatalogStatus,sourceType:mSourceType,licenseInfo:mLicenseInfo,sourceAttribution:mSourceAttribution,releaseDate:mReleaseDate,trailerUrl:mTrailerUrl,category:withPlatformTags(mCategory, mPlatforms),featured:mFeatured };
+    const body = { title:mTitle,description:mDesc,year:mYear,rating:mRating,duration:mDuration,genre:mGenre,language:mLang,type:mType,director:mDirector,cast:mCast,posterUrl:mPoster,backdropUrl:mBackdrop,videoUrl:mVideo,subtitleUrl:mSubtitle,subtitleLanguage:mSubtitleLanguage,rightsConfirmed:mRightsConfirmed,catalogStatus:mCatalogStatus,sourceType:mSourceType,licenseInfo:mLicenseInfo,sourceAttribution:mSourceAttribution,releaseDate:mReleaseDate,trailerUrl:mTrailerUrl,category:categoryWithLegacyTags(mCategory, editingMovie?.category),channelIds:mChannels,featured:mFeatured };
     const url = editingMovie ? `/api/movies/${editingMovie.id}` : "/api/movies";
     setBusy(true);
     const result = await mutate(url, editingMovie ? "PUT" : "POST", body);
@@ -301,7 +295,7 @@ export default function AdminDashboard() {
                     <div><label style={labelStyle}>Title</label><input className="glass-input" value={mTitle} onChange={e=>setMTitle(e.target.value)} /></div>
                     <div><label style={labelStyle}>Category</label><select className="glass-input" value={mCategory} onChange={e=>setMCategory(e.target.value)}><option value="trending" hidden={categories.some(c=>c.slug==="trending")}>Trending</option>{categories.map(c=><option key={c.id} value={c.slug}>{c.name}</option>)}</select></div>
                   </div>
-                  <PlatformPicker value={mPlatforms} onChange={setMPlatforms} disabled={busy} />
+                  <ChannelPicker value={mChannels} onChange={setMChannels} disabled={busy} />
                   <div><label style={labelStyle}>Synopsis</label><textarea className="glass-input" rows={3} value={mDesc} onChange={e=>setMDesc(e.target.value)} style={{ resize: "vertical", minHeight: 80 }} /></div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 12 }}>
                     <div><label style={labelStyle}>Year</label><input type="number" className="glass-input" value={mYear} onChange={e=>setMYear(parseInt(e.target.value)||2024)} /></div>
@@ -378,11 +372,16 @@ export default function AdminDashboard() {
                     <p style={{ fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.title}</p>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 3, flexWrap: "wrap" }}>
                       <p style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", fontWeight: 600 }}>{m.year} • {m.type} • {m.rating}★</p>
-                      {platformsForMovie(m).length > 0 && (
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 7px", borderRadius: 999, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.07)" }}>
-                          {platformsForMovie(m).slice(0, 4).map((id) => (
-                            <span key={id} style={{ display: "inline-flex", height: 11, alignItems: "center" }}>
-                              <PlatformLogo id={id} />
+                      {(m.channels ?? []).some((channel) => channel.enabled) && (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexWrap: "wrap", padding: "2px 7px", borderRadius: 999, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.07)" }}>
+                          {(m.channels ?? []).filter((channel) => channel.enabled).slice(0, 4).map((channel) => (
+                            <span key={channel.id} title={channel.name} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                              {channel.logoUrl && (
+                                <span style={{ display: "inline-grid", placeItems: "center", width: 22, height: 16 }}>
+                                  <Artwork src={channel.logoUrl} alt="" className="platform-logo" kind="backdrop" sizes="22px" />
+                                </span>
+                              )}
+                              <span style={{ fontSize: 9, fontWeight: 700, color: "rgba(255,255,255,0.6)" }}>{channel.name}</span>
                             </span>
                           ))}
                         </span>
@@ -492,7 +491,7 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {tab === "channels" && <ChannelManager categories={categories} mutate={mutate} onChanged={loadData} flash={flash} />}
+        {tab === "channels" && <ChannelManager mutate={mutate} onChanged={loadData} flash={flash} />}
 
         {/* === SAVED LISTS === */}
         {tab === "lists" && (

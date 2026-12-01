@@ -15,7 +15,7 @@ export async function GET(req: NextRequest, { params }: Context) {
     const id = parseId((await params).id);
     if (id === null) return badRequest("Invalid id");
     const rows = await withDb((db) => db.select(channelSelection).from(channels)
-      .innerJoin(categories, eq(channels.categoryId, categories.id))
+      .leftJoin(categories, eq(channels.categoryId, categories.id))
       .leftJoin(channelLogos, eq(channels.id, channelLogos.channelId)).where(eq(channels.id, id)));
     if (!rows.length) return notFound("Channel not found");
     return NextResponse.json(normalizeChannel(rows[0]), { headers: { "Cache-Control": "no-store" } });
@@ -35,14 +35,14 @@ export async function PUT(req: NextRequest, { params }: Context) {
     try { patch = channelPatch(body); }
     catch (error) { if (error instanceof ValidationError) return badRequest(error.message); throw error; }
     const row = await withDb(async (db) => {
-      if (patch.categoryId !== undefined) {
+      if (typeof patch.categoryId === "number") {
         const category = await db.select({ id: categories.id }).from(categories).where(eq(categories.id, patch.categoryId)).limit(1);
         if (!category.length) return { invalidCategory: true as const };
       }
       const [updated] = await db.update(channels).set({ ...patch, updatedAt: new Date() }).where(eq(channels.id, id)).returning({ id: channels.id });
       if (!updated) return { missing: true as const };
       const [result] = await db.select(channelSelection).from(channels)
-        .innerJoin(categories, eq(channels.categoryId, categories.id))
+        .leftJoin(categories, eq(channels.categoryId, categories.id))
         .leftJoin(channelLogos, eq(channels.id, channelLogos.channelId)).where(eq(channels.id, id));
       return result;
     });
