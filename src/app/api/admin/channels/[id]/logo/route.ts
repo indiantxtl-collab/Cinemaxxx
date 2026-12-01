@@ -62,7 +62,7 @@ export async function POST(req: NextRequest, { params }: Context) {
       await tx.insert(channelLogos).values(values).onConflictDoUpdate({ target: channelLogos.channelId, set: values });
       await tx.update(channels).set({ updatedAt }).where(eq(channels.id, id));
       const [result] = await tx.select(channelSelection).from(channels)
-        .innerJoin(categories, eq(channels.categoryId, categories.id))
+        .leftJoin(categories, eq(channels.categoryId, categories.id))
         .leftJoin(channelLogos, eq(channels.id, channelLogos.channelId)).where(eq(channels.id, id));
       return result;
     }));
@@ -86,7 +86,7 @@ export async function DELETE(req: NextRequest, { params }: Context) {
       const updatedAt = new Date();
       await tx.update(channels).set({ updatedAt }).where(eq(channels.id, id));
       const [result] = await tx.select(channelSelection).from(channels)
-        .innerJoin(categories, eq(channels.categoryId, categories.id))
+        .leftJoin(categories, eq(channels.categoryId, categories.id))
         .leftJoin(channelLogos, eq(channels.id, channelLogos.channelId)).where(eq(channels.id, id));
       return result;
     }));

@@ -2,10 +2,10 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import PlatformLogo from "./PlatformLogo";
+import Artwork from "./Artwork";
 import Icon from "./Icon";
 import useReducedMotion from "@/hooks/useReducedMotion";
-import { PLATFORMS, type PlatformId } from "@/lib/platforms";
+import type { Channel } from "@/lib/catalogue";
 
 interface Edges {
   start: boolean;
@@ -13,23 +13,22 @@ interface Edges {
 }
 
 /**
- * Streaming-platform navigation for the home page.
- *
- * Horizontally scrollable, one row of official brand logos. Selecting a logo
- * filters the catalogue through the existing `matchesCollection` pipeline
- * (the platform is stored/filtered as a catalogue token), and selecting the
- * same logo again returns to the default rails. Nothing is invented: a
- * platform with no titles in the library is simply greyed out and reports a
- * zero count.
+ * Channel navigation for the home page: one horizontally scrollable row of the
+ * administrator's channels, each with its uploaded logo and name. Selecting a
+ * channel filters the library to the movies labelled with it; selecting it
+ * again returns to the default rails. A channel with no titles is greyed out
+ * and reports a zero count.
  */
-function PlatformRail({
+function ChannelRail({
+  channels,
   active,
   counts,
   onSelect,
 }: {
-  active: PlatformId | null;
-  counts: Record<string, number>;
-  onSelect: (id: PlatformId | null) => void;
+  channels: readonly Channel[];
+  active: number | null;
+  counts: Record<number, number>;
+  onSelect: (id: number | null) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const frame = useRef<number | null>(null);
@@ -63,7 +62,7 @@ function PlatformRail({
       track.removeEventListener("scroll", schedule);
       if (frame.current !== null) window.cancelAnimationFrame(frame.current);
     };
-  }, []);
+  }, [channels.length]);
 
   const nudge = useCallback(
     (direction: number) => {
@@ -78,19 +77,19 @@ function PlatformRail({
   );
 
   return (
-    <section className="platform-rail" aria-label="Browse by streaming platform">
+    <section className="platform-rail" aria-label="Browse by channel">
       <div className="platform-rail-head">
         <div className="platform-rail-heading">
           <h2 className="platform-rail-title">Streaming platforms</h2>
           <p className="platform-rail-hint">
-            {active ? "Showing one platform · select it again to see everything" : "Where your library is available to stream"}
+            {active !== null ? "Showing one channel · select it again to see everything" : "Where your library is available to stream"}
           </p>
         </div>
         <div className="platform-rail-actions">
           <button
             className="icon-button platform-arrow"
             type="button"
-            aria-label="Scroll platforms left"
+            aria-label="Scroll channels left"
             disabled={edges.start}
             onClick={() => nudge(-1)}
           >
@@ -99,7 +98,7 @@ function PlatformRail({
           <button
             className="icon-button platform-arrow"
             type="button"
-            aria-label="Scroll platforms right"
+            aria-label="Scroll channels right"
             disabled={edges.end}
             onClick={() => nudge(1)}
           >
@@ -114,7 +113,7 @@ function PlatformRail({
         className="platform-track hide-scrollbar"
         ref={trackRef}
         role="group"
-        aria-label="Streaming platforms"
+        aria-label="Channels"
         tabIndex={0}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -124,24 +123,29 @@ function PlatformRail({
           }
         }}
       >
-        {PLATFORMS.map((platform, index) => {
-          const count = counts[platform.id] ?? 0;
-          const selected = active === platform.id;
+        {channels.map((channel, index) => {
+          const count = counts[channel.id] ?? 0;
+          const selected = active === channel.id;
           return (
             <button
-              key={platform.id}
+              key={channel.id}
               type="button"
               className={`platform-orbit ${selected ? "is-selected" : ""} ${count === 0 ? "is-empty" : ""}`}
               aria-pressed={selected}
-              aria-label={`${platform.name}${count > 0 ? `, ${count} ${count === 1 ? "title" : "titles"}` : ", no titles yet"}`}
-              onClick={() => onSelect(selected ? null : platform.id)}
+              aria-label={`${channel.name}${count > 0 ? `, ${count} ${count === 1 ? "title" : "titles"}` : ", no titles yet"}`}
+              onClick={() => onSelect(selected ? null : channel.id)}
             >
               <span className="platform-orbit-disc">
-                {/* Only the discs that are actually on screen at first paint
-                    load eagerly; the rest decode as the row is scrolled. */}
-                <PlatformLogo id={platform.id} className="platform-orbit-logo" eager={index < 6} />
+                <Artwork
+                  src={channel.logoUrl}
+                  alt=""
+                  className="platform-orbit-logo"
+                  kind="backdrop"
+                  priority={index < 6}
+                  sizes="66px"
+                />
               </span>
-              <span className="platform-orbit-name">{platform.name}</span>
+              <span className="platform-orbit-name">{channel.name}</span>
               <span className="platform-orbit-count">{count > 0 ? count : "—"}</span>
             </button>
           );
@@ -151,4 +155,4 @@ function PlatformRail({
   );
 }
 
-export default memo(PlatformRail);
+export default memo(ChannelRail);

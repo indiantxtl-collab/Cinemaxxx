@@ -7,14 +7,13 @@ import MovieCard from "@/components/MovieCard";
 import MovieRow from "@/components/MovieRow";
 import ContinueWatchingRow from "@/components/ContinueWatchingRow";
 import { useCatalogue } from "@/components/CatalogueProvider";
-import { matchesCollection, isPlayableMovie, isUpcomingMovie } from "@/lib/catalogue";
-import { PLATFORM_BY_ID, movieIsOnPlatform, type PlatformId } from "@/lib/platforms";
+import { matchesCollection, isPlayableMovie, isUpcomingMovie, type CatalogueMovie } from "@/lib/catalogue";
 import { RowSkeletons } from "@/components/Skeletons";
 import EmptyState from "@/components/EmptyState";
 import Icon, { collectionIcon } from "@/components/Icon";
 import Logo from "@/components/Logo";
-import PlatformRail from "@/components/PlatformRail";
-import PlatformLogo from "@/components/PlatformLogo";
+import ChannelRail from "@/components/ChannelRail";
+import Artwork from "@/components/Artwork";
 
 const HOME_RAILS = [
   { id: "trending", slug: "trending", name: "Trending" },
@@ -35,8 +34,8 @@ const HOME_RAILS = [
 ];
 
 export default function HomePage() {
-  const { movies, loading } = useCatalogue();
-  const [platform, setPlatform] = useState<PlatformId | null>(null);
+  const { movies, channels, loading } = useCatalogue();
+  const [channelId, setChannelId] = useState<number | null>(null);
 
   const rows = useMemo(() => {
     return HOME_RAILS.map((rail) => ({
@@ -45,76 +44,73 @@ export default function HomePage() {
     })).filter((row) => row.movies.length > 0);
   }, [movies]);
 
-  // A platform only reports titles that are available now: announced releases
+  // A channel only reports titles that are available now: announced releases
   // are still "upcoming" and are listed by the Coming Soon collection instead.
-  // The same predicate drives the rail, its counts and /category/platform-*.
+  // The same predicate drives the rail, its counts and the filtered list.
   const availableOn = useMemo(
-    () => (movie: (typeof movies)[number], id: PlatformId) =>
-      movieIsOnPlatform(movie, id) && !isUpcomingMovie(movie),
+    () => (movie: CatalogueMovie, id: number) =>
+      !isUpcomingMovie(movie) && (movie.channels ?? []).some((channel) => channel.id === id && channel.enabled),
     []
   );
 
-  const platformCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const movie of movies) {
-      // One pass per movie keeps this O(titles) rather than O(titles x platforms).
-      for (const [id, item] of PLATFORM_BY_ID) {
-        if (availableOn(movie, id as PlatformId)) counts[item.id] = (counts[item.id] ?? 0) + 1;
-      }
+  const channelCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const channel of channels) {
+      counts[channel.id] = movies.reduce((total, movie) => (availableOn(movie, channel.id) ? total + 1 : total), 0);
     }
     return counts;
-  }, [movies, availableOn]);
+  }, [movies, channels, availableOn]);
 
   const playableMovies = useMemo(() => movies.filter((movie) => isPlayableMovie(movie)), [movies]);
 
-  const platformMovies = useMemo(
-    () => (platform ? movies.filter((movie) => availableOn(movie, platform)) : []),
-    [movies, platform, availableOn]
+  const channelMovies = useMemo(
+    () => (channelId !== null ? movies.filter((movie) => availableOn(movie, channelId)) : []),
+    [movies, channelId, availableOn]
   );
 
-  const activePlatform = platform ? PLATFORM_BY_ID.get(platform) : undefined;
+  const activeChannel = channelId !== null ? channels.find((channel) => channel.id === channelId) : undefined;
 
   return (
     <main className="home-shell" id="main-content" tabIndex={-1}>
       <HeroSlider />
       <div className="home-content">
-        {(movies.length > 0 || loading) && (
-          <PlatformRail active={platform} counts={platformCounts} onSelect={setPlatform} />
+        {channels.length > 0 && (movies.length > 0 || loading) && (
+          <ChannelRail channels={channels} active={channelId} counts={channelCounts} onSelect={setChannelId} />
         )}
-        {platform && activePlatform ? (
-          <section className="platform-results" aria-label={`${activePlatform.name} titles`}>
+        {channelId !== null && activeChannel ? (
+          <section className="platform-results" aria-label={`${activeChannel.name} titles`}>
             <div className="platform-results-head">
               <span className="platform-results-mark">
-                <PlatformLogo id={activePlatform.id} eager />
+                <Artwork src={activeChannel.logoUrl} alt="" className="platform-logo" kind="backdrop" sizes="50px" />
               </span>
               <div className="platform-results-copy">
-                <h2>{activePlatform.name}</h2>
+                <h2>{activeChannel.name}</h2>
                 <span role="status">
                   {loading
                     ? "Loading titles…"
-                    : `${platformMovies.length} ${platformMovies.length === 1 ? "title" : "titles"} in the library`}
+                    : `${channelMovies.length} ${channelMovies.length === 1 ? "title" : "titles"} in the library`}
                 </span>
               </div>
-              <button className="platform-results-reset" type="button" onClick={() => setPlatform(null)}>
+              <button className="platform-results-reset" type="button" onClick={() => setChannelId(null)}>
                 <Icon name="close" />
                 <span>Show everything</span>
               </button>
             </div>
             {loading ? (
               <RowSkeletons />
-            ) : platformMovies.length ? (
+            ) : channelMovies.length ? (
               <div className="movie-grid" role="list">
-                {platformMovies.map((movie) => (
+                {channelMovies.map((movie) => (
                   <MovieCard key={movie.id} movie={movie} />
                 ))}
               </div>
             ) : (
               <EmptyState
-                title={`Nothing on ${activePlatform.name} yet`}
-                description="Titles become available here as soon as the studio lists this platform for them."
+                title={`Nothing on ${activeChannel.name} yet`}
+                description="Titles appear here as soon as the studio adds this channel to them."
                 icon="film"
               >
-                <button className="cinematic-button button-secondary platform-empty-reset" type="button" onClick={() => setPlatform(null)}>
+                <button className="cinematic-button button-secondary platform-empty-reset" type="button" onClick={() => setChannelId(null)}>
                   <span className="button-content">
                     <Icon name="arrow-left" />
                     <span>Back to the library</span>

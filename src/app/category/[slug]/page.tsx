@@ -3,24 +3,20 @@
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useCatalogue } from "@/components/CatalogueProvider";
-import { COLLECTION_SPECS, matchesCollection, isUpcomingMovie, type CatalogueMovie } from "@/lib/catalogue";
+import { COLLECTION_SPECS, matchesCollection, type CatalogueMovie } from "@/lib/catalogue";
 import MovieCard from "@/components/MovieCard";
 import Artwork from "@/components/Artwork";
 import Icon, { collectionIcon } from "@/components/Icon";
 import EmptyState from "@/components/EmptyState";
 import { PosterGridSkeleton } from "@/components/Skeletons";
 import CinematicButton from "@/components/CinematicButton";
-import PlatformLogo from "@/components/PlatformLogo";
-import ChannelGrid from "@/components/ChannelGrid";
-import { PLATFORM_BY_ID, movieIsOnPlatform, platformIdFromSlug, type PlatformId } from "@/lib/platforms";
 
 export default function CategoryPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug: rawSlug } = use(params);
   const slug = decodeURIComponent(rawSlug).toLowerCase();
-  const { movies, categories, channels, loading: indexLoading, error: indexError, refresh } = useCatalogue();
+  const { movies, categories, loading: indexLoading, error: indexError, refresh } = useCatalogue();
   const managed = categories.find((item) => item.slug === slug);
   const disabled = managed?.enabled === false;
-  const categoryChannels = disabled ? [] : channels.filter((channel) => channel.categoryId === managed?.id);
   const [collection, setCollection] = useState<{ slug: string; movies: CatalogueMovie[]; error: string }>({
     slug: "",
     movies: [],
@@ -50,30 +46,16 @@ export default function CategoryPage({ params }: { params: Promise<{ slug: strin
   const [sort, setSort] = useState("default");
 
   const spec = COLLECTION_SPECS.find((item) => item.slug === slug);
-  // "/category/platform-netflix" is the same, already-filtered route used by
-  // every other collection — only the heading needs to read as a brand.
-  const platformId = platformIdFromSlug(slug);
-  const platform = platformId ? PLATFORM_BY_ID.get(platformId) : undefined;
   const name =
-    platform?.name ??
     spec?.name ??
     managed?.name ??
     slug.replace(/-/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 
-  // A platform page lists exactly what the home rail counts: titles the library
-  // marks (or infers) as available on that platform and that are released now.
-  // Every other collection keeps its existing matcher untouched.
-  const listedInCollection = useMemo(
-    () => (movie: CatalogueMovie, id: PlatformId | null) =>
-      id ? movieIsOnPlatform(movie, id) && !isUpcomingMovie(movie) : matchesCollection(movie, slug),
-    [slug]
-  );
-
   const titles = useMemo(() => {
     if (disabled) return [];
-    const indexed = movies.filter((movie) => listedInCollection(movie, platformId));
+    const indexed = movies.filter((movie) => matchesCollection(movie, slug));
     const apiMatches = (collection.slug === slug ? collection.movies : []).filter((movie) =>
-      listedInCollection(movie, platformId)
+      matchesCollection(movie, slug)
     );
     const selected = [...indexed, ...apiMatches].filter(
       (movie, index, all) => all.findIndex((item) => item.id === movie.id) === index
@@ -81,7 +63,7 @@ export default function CategoryPage({ params }: { params: Promise<{ slug: strin
     if (sort === "rating") selected.sort((a, b) => Number(b.rating ?? 0) - Number(a.rating ?? 0));
     if (sort === "title") selected.sort((a, b) => a.title.localeCompare(b.title));
     return selected;
-  }, [movies, collection, slug, sort, listedInCollection, platformId, disabled]);
+  }, [movies, collection, slug, sort, disabled]);
 
   if (disabled) return <main className="secondary-page collection-page" id="main-content" tabIndex={-1}><div className="secondary-page-content"><Link href="/categories" className="page-back"><Icon name="arrow-left" />Explore</Link><EmptyState title="Category unavailable" description="This category is currently disabled." icon="explore" /></div></main>;
 
@@ -96,22 +78,17 @@ export default function CategoryPage({ params }: { params: Promise<{ slug: strin
         </Link>
         <div className="collection-page-heading">
           {cover && <Artwork src={cover} kind="backdrop" className="collection-page-art" />}
-          <span className={`collection-page-icon ${platform ? "is-platform" : ""}`}>
-            {platform ? <PlatformLogo id={platform.id} /> : <Icon name={collectionIcon(slug)} />}
+          <span className="collection-page-icon">
+            <Icon name={collectionIcon(slug)} />
           </span>
           <div>
             <h1>{name}</h1>
-            {(platform ? `Titles available on ${platform.name}.` : spec?.description) && (
-              <p className="collection-page-sub">
-                {platform ? `Titles available on ${platform.name}.` : spec?.description}
-              </p>
-            )}
+            {spec?.description && <p className="collection-page-sub">{spec.description}</p>}
           </div>
         </div>
-        {!disabled && <ChannelGrid channels={categoryChannels} />}
         <div className="collection-toolbar">
           <span className="result-count" role="status">
-            {loading ? "Loading titles…" : `${titles.length + categoryChannels.length} ${titles.length + categoryChannels.length === 1 ? "title" : "titles"}`}
+            {loading ? "Loading titles…" : `${titles.length} ${titles.length === 1 ? "title" : "titles"}`}
           </span>
           <label className="sort-field">
             <Icon name="sort" />
@@ -143,7 +120,7 @@ export default function CategoryPage({ params }: { params: Promise<{ slug: strin
               <MovieCard key={movie.id} movie={movie} />
             ))}
           </div>
-        ) : categoryChannels.length ? null : (
+        ) : (
           <EmptyState
             title="No titles here yet"
             description="Choose another collection to keep exploring."

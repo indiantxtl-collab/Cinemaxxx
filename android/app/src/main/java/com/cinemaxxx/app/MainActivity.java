@@ -19,6 +19,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -82,6 +83,11 @@ public class MainActivity extends Activity {
     private int pushedInsetBottom = -1;
     private int pushedInsetLeft = -1;
     private int pushedInsetRight = -1;
+
+    /** Request code for the system file picker opened by a page's <input type="file">. */
+    private static final int REQUEST_FILE_CHOOSER = 4417;
+    /** The page's pending file request. WebView needs exactly one answer, so it is cleared on use. */
+    private ValueCallback<Uri[]> fileChooserCallback;
 
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
@@ -287,6 +293,7 @@ public class MainActivity extends Activity {
         customViewCallback = null;
         pagePlayerFullscreen = false;
         clearImmersiveFullscreen();
+        cancelFileChooser();
         if (web != null) {
             webContainer.removeView(web);
             web.setWebChromeClient(null);
@@ -622,6 +629,7 @@ public class MainActivity extends Activity {
                             resumeUrl = current;
                         }
                     }
+                    cancelFileChooser();
                     webContainer.removeView(web);
                     web.setWebChromeClient(null);
                     web.setWebViewClient(null);
@@ -912,6 +920,63 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------- video fullscreen
 
     /** HTML5 fullscreen (video or licensed provider embed) inside the app. */
+    /**
+     * Opens the system picker for a page's file input (WebChromeClient.onShowFileChooser).
+     * Gallery and document providers are reached through ACTION_GET_CONTENT, which
+     * needs no storage or media permission: the user grants access to the one file
+     * they pick. The page receives the chosen content URIs, or null on cancel.
+     */
+    boolean openFileChooser(ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params) {
+        if (callback == null) {
+            return false;
+        }
+        cancelFileChooser();
+        fileChooserCallback = callback;
+        Intent intent = null;
+        try {
+            intent = params == null ? null : params.createIntent();
+        } catch (RuntimeException ignored) {
+            intent = null;
+        }
+        if (intent == null) {
+            intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.setType("image/*");
+        }
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        if (params != null && params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+        try {
+            startActivityForResult(intent, REQUEST_FILE_CHOOSER);
+        } catch (ActivityNotFoundException error) {
+            cancelFileChooser();
+            Toast.makeText(this, R.string.file_chooser_unavailable, Toast.LENGTH_SHORT).show();
+        }
+        return true;
+    }
+
+    /** Answers a pending page request with "no file", so the page is never left waiting. */
+    private void cancelFileChooser() {
+        ValueCallback<Uri[]> callback = fileChooserCallback;
+        fileChooserCallback = null;
+        if (callback != null) {
+            callback.onReceiveValue(null);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != REQUEST_FILE_CHOOSER) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        ValueCallback<Uri[]> callback = fileChooserCallback;
+        fileChooserCallback = null;
+        if (callback != null) {
+            callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+        }
+    }
+
     public void enterFullscreen(View view, WebChromeClient.CustomViewCallback callback) {
         if (customView != null) {
             if (callback != null) {

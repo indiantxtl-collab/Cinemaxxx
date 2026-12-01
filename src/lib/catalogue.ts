@@ -1,4 +1,5 @@
 import type { MovieCardData } from "@/components/MovieCard";
+import type { MovieChannel } from "@/lib/movie-channels";
 import {
   COLLECTION_SPECS,
   matchesCollection as matchesMovieCollection,
@@ -29,6 +30,8 @@ export interface CatalogueMovie extends MovieCardData {
   releaseDate?: string | null;
   trailerUrl?: string | null;
   lastVerifiedAt?: string | null;
+  /** The channels (platform labels) this title is on. Public readers only get enabled ones. */
+  channels?: MovieChannel[];
 }
 
 export interface Category {
@@ -41,7 +44,8 @@ export interface Category {
 
 export interface Channel {
   id: number;
-  categoryId: number;
+  /** Null for a channel label, which belongs to no category. */
+  categoryId: number | null;
   categoryName: string;
   categorySlug: string;
   name: string;

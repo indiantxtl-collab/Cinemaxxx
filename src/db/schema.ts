@@ -64,12 +64,17 @@ export const admins = pgTable("admins", {
   passwordHash: text("password_hash").notNull(),
 });
 
+/**
+ * A channel is a movie platform label (name + logo), not a live stream. The
+ * category and stream columns are optional so a label can be created from its
+ * name alone; legacy rows keep whatever they stored.
+ */
 export const channels = pgTable("channels", {
   id: serial("id").primaryKey(),
-  categoryId: integer("category_id").notNull().references(() => categories.id, { onDelete: "restrict" }),
+  categoryId: integer("category_id").references(() => categories.id, { onDelete: "restrict" }),
   name: varchar("name", { length: 200 }).notNull(),
   description: text("description").notNull().default(""),
-  streamUrl: text("stream_url").notNull(),
+  streamUrl: text("stream_url").notNull().default(""),
   sortOrder: integer("sort_order").notNull().default(0),
   enabled: boolean("enabled").notNull().default(true),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -85,4 +90,11 @@ export const channelLogos = pgTable("channel_logos", {
   byteSize: integer("byte_size").notNull(),
   sha256: varchar("sha256", { length: 64 }).notNull(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+/** Stable many-to-many link from a movie to the channels (platform labels) it is on. */
+export const movieChannels = pgTable("movie_channels", {
+  movieId: integer("movie_id").notNull().references(() => movies.id, { onDelete: "cascade" }),
+  channelId: integer("channel_id").notNull().references(() => channels.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
 });

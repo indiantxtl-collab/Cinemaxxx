@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { categories, channelLogos, channels } from "@/db/schema";
 import { channelSelection, listChannels } from "@/db/channel-query";
 import { channelInput, normalizeChannel, ValidationError } from "@/db/rows";
@@ -26,11 +26,15 @@ export async function POST(req: NextRequest) {
     try { values = channelInput(body); }
     catch (error) { if (error instanceof ValidationError) return badRequest(error.message); throw error; }
     const row = await withDb(async (db) => {
-      const category = await db.select({ id: categories.id }).from(categories).where(eq(categories.id, values.categoryId)).limit(1);
-      if (!category.length) return null;
-      const [created] = await db.insert(channels).values(values).returning();
+      if (values.categoryId !== null) {
+        const category = await db.select({ id: categories.id }).from(categories).where(eq(categories.id, values.categoryId)).limit(1);
+        if (!category.length) return null;
+      }
+      // A new label goes after the existing ones unless the client asked for a position.
+      const [{ next }] = await db.select({ next: sql<number>`coalesce(max(${channels.sortOrder}), -1) + 1` }).from(channels);
+      const [created] = await db.insert(channels).values({ ...values, sortOrder: values.sortOrder ?? next }).returning();
       const [result] = await db.select(channelSelection).from(channels)
-        .innerJoin(categories, eq(channels.categoryId, categories.id))
+        .leftJoin(categories, eq(channels.categoryId, categories.id))
         .leftJoin(channelLogos, eq(channels.id, channelLogos.channelId))
         .where(eq(channels.id, created.id));
       return result;
